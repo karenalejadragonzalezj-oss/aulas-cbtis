@@ -223,11 +223,35 @@ Los siguientes valores son una **estimación inicial para una carga baja** y no 
 
 El dimensionamiento final debe considerar cuántos usuarios consultarán el sistema simultáneamente, si habrá acceso desde fuera del plantel, la frecuencia de actualización de los horarios y la política institucional de respaldo.
 
-## 15. Pruebas realizadas
+## 15. Instalación y configuración del entorno productivo
+
+### 15.1 Alternativa cuando el plantel no dispone de servidor
+
+La aplicación no es un programa de escritorio y no requiere un instalador `.exe`: es una aplicación web desarrollada con Django. Por lo tanto, se instala en un servidor y las personas la utilizan desde un navegador. Si el plantel no cuenta con un servidor propio, se puede contratar o solicitar autorización para usar un servicio de alojamiento en la nube. Esta opción evita comprar y mantener un equipo servidor dentro de la escuela.
+
+Para este proyecto se propone evaluar **Render** como alternativa de publicación, porque la configuración actual contempla su nombre de dominio y las dependencias incluyen Gunicorn, WhiteNoise y conexión a PostgreSQL. La propuesta no significa que la aplicación ya esté publicada ni que el plantel haya aprobado el uso del servicio. Antes de continuar, la dirección o el responsable del proyecto debe autorizar el alojamiento externo, revisar costos, límites, ubicación y respaldo de los datos, y confirmar que la política escolar permite almacenar los horarios allí. No deben subirse datos personales o información institucional sin autorización.
+
+### 15.2 Procedimiento propuesto
+
+1. **Preparar el código.** Revisar que el proyecto funcione localmente, que las migraciones estén incluidas y que el archivo Excel de horarios esté validado. Guardar el código en un repositorio privado de GitHub u otro proveedor compatible, sin incluir contraseñas, claves secretas ni archivos de datos que no deban compartirse.
+2. **Crear los recursos de alojamiento.** Con autorización, crear una aplicación web en el proveedor elegido y una base de datos PostgreSQL administrada. Para uso institucional, seleccionar un plan que no suspenda el servicio de manera inconveniente y que ofrezca almacenamiento persistente y una política de respaldos adecuada. Los planes, precios y límites cambian, así que deben verificarse al momento de contratar.
+3. **Conectar el repositorio y configurar el despliegue.** En el servicio web, conectar el repositorio del proyecto. Usar como comando de instalación `pip install -r requirements.txt && python manage.py collectstatic --noinput` y como comando de inicio `python manage.py migrate && gunicorn config.wsgi:application`. Si el proveedor ofrece una fase separada de predespliegue, ejecutar allí las migraciones y dejar el comando de inicio únicamente con Gunicorn.
+4. **Configurar variables privadas.** En el panel del proveedor, definir `DJANGO_SECRET_KEY` con un valor nuevo, aleatorio y confidencial; `DJANGO_DEBUG=False`; `DJANGO_ALLOWED_HOSTS` con el dominio asignado; y `DATABASE_URL` con la conexión privada de PostgreSQL. No escribir credenciales directamente en el código ni en el repositorio. La configuración de Django reconoce `RENDER_EXTERNAL_HOSTNAME` cuando se usa Render.
+5. **Cargar y verificar la información.** Desde la consola del servicio, crear una cuenta administradora con `python manage.py createsuperuser`. Transferir el Excel validado mediante un mecanismo privado y ejecutar `python manage.py importar_excel nombre_del_archivo.xlsx`. Después, comprobar las páginas principales, filtros, exportación de Excel y administración. El comando de importación actual elimina los bloques, grupos y aulas existentes antes de importar; por ello, debe ejecutarse solo para la carga inicial o después de hacer un respaldo y confirmar que se desea reemplazar los datos.
+6. **Entregar el acceso.** Compartir con los usuarios autorizados el enlace HTTPS asignado por el proveedor o un dominio institucional, junto con instrucciones de uso. Probar el acceso desde un teléfono y una computadora, y desde una conexión externa si ese es el alcance aprobado.
+7. **Mantener el servicio.** Designar a una persona responsable de actualizar horarios, revisar errores, renovar credenciales cuando corresponda y comprobar periódicamente los respaldos de la base de datos. Establecer quién puede usar `/admin/` y no compartir la cuenta administradora.
+
+### 15.3 Validación y evidencia de instalación
+
+La instalación solo puede reportarse como realizada después de completar el despliegue en una cuenta autorizada y probar el enlace publicado. Para documentarla, anexar: proveedor y tipo de plan elegidos; fecha de despliegue; dominio público (sin incluir credenciales); evidencia de las variables configuradas ocultando sus valores secretos; captura de la página principal; resultado de las pruebas; y responsable de los respaldos. Si no se cuenta con autorización, cuenta o presupuesto, se debe registrar como **propuesta de despliegue pendiente**, no como una instalación completada.
+
+**Estado al elaborar este documento:** el proyecto cuenta con configuración y dependencias que permiten preparar un despliegue, pero no se ha confirmado un servidor escolar ni se documenta aquí una publicación real en la nube. Por tanto, la instalación productiva queda pendiente de autorización, elección del proveedor y ejecución de las pruebas anteriores.
+
+## 16. Pruebas realizadas
 
 Se añadieron pruebas automatizadas para comprobar que la vista principal muestra únicamente los cruces del día actual y que no muestra cruces en fin de semana. En la ejecución de validación del proyecto, las dos pruebas de la aplicación pasaron correctamente.
 
-## 16. Conclusión
+## 17. Conclusión
 
 El problema descrito no parece deberse únicamente a una falta total de aulas, sino a la asignación fija y a la falta de una herramienta común para revisar su disponibilidad por bloque. La aplicación ya centraliza los horarios y permite consultar la ocupación, además de señalar posibles cruces del día. Como siguientes pasos se propone validar las cifras con la dirección, corregir posibles errores de captura, medir la demanda real y desarrollar la recomendación automática de aulas alternativas.
 
@@ -239,3 +263,298 @@ El problema descrito no parece deberse únicamente a una falta total de aulas, s
 - Direcciones web: [config/urls.py](config/urls.py)
 - Importación desde Excel: [horarios/management/commands/importar_excel.py](horarios/management/commands/importar_excel.py)
 - Pruebas de cruces diarios: [horarios/tests.py](horarios/tests.py)
+
+## 18. Manual técnico de la aplicación
+
+### 18.1 Propósito del manual
+
+Este manual proporciona la información necesaria para instalar, configurar, mantener y modificar la aplicación web de consulta de horarios y ocupación de aulas del CBTis 234. Está dirigido a personas con conocimientos básicos de desarrollo web, Django y administración de servidores.
+
+### 18.2 Arquitectura y tecnologías
+
+La aplicación utiliza una arquitectura cliente-servidor basada en el patrón de desarrollo de Django:
+
+- **Servidor web:** Django, Gunicorn y el servidor de aplicaciones configurado por el proveedor de alojamiento.
+- **Lenguajes:** Python para la lógica del servidor, HTML y Django Template Language para las páginas, y CSS para la presentación.
+- **Base de datos:** SQLite en el entorno local y PostgreSQL como opción para producción.
+- **Archivos:** openpyxl permite importar y exportar información en formato Excel.
+- **Interfaz:** navegador web compatible con tecnologías HTML, CSS y JavaScript.
+- **Archivos principales:**
+  - `config/`: contiene la configuración general del proyecto y las rutas principales.
+  - `horarios/models.py`: define aulas, grupos y bloques de horario.
+  - `horarios/views.py`: contiene las consultas, filtros, cruces y exportación.
+  - `horarios/templates/horarios/`: contiene las páginas HTML.
+  - `horarios/management/commands/importar_excel.py`: importa los datos desde Excel.
+  - `horarios/tests.py`: contiene las pruebas automatizadas.
+
+### 18.3 Instalación en un equipo de desarrollo
+
+1. Instalar Python 3.14 o una versión compatible con el proyecto.
+2. Abrir una terminal en la carpeta `aulas-cbtis`.
+3. Crear el entorno virtual:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+```
+
+4. Instalar las dependencias:
+
+```powershell
+pip install -r requirements.txt
+```
+
+5. Ejecutar las migraciones:
+
+```powershell
+python manage.py migrate
+```
+6. Importar los horarios, si se cuenta con el archivo Excel autorizado:
+
+```powershell
+python manage.py importar_excel nombre_del_archivo.xlsx
+```
+
+7. Iniciar el servidor de desarrollo:
+
+```powershell
+python manage.py runserver
+```
+
+8. Abrir `http://127.0.0.1:8000/` en el navegador.
+
+Antes de ejecutar la importación, se debe hacer una copia de respaldo. El comando borra los bloques, grupos y aulas existentes antes de cargar los nuevos datos.
+
+### 18.4 Modelo de datos
+
+| Entidad | Información almacenada | Relación |
+|---|---|---|
+| Aula | Nombre y tipo de espacio | Puede tener grupos y bloques asignados |
+| Grupo | Nombre, semestre, especialidad, turno y aula fija | Tiene varios bloques |
+| Bloque | Grupo, aula, día, hora de inicio y fin, y materia | Pertenece a un grupo y a un aula |
+
+Las reglas principales son:
+
+- Un nombre de aula o grupo no puede repetirse.
+- Un bloque no puede existir sin su grupo y su aula.
+- Los días disponibles son lunes, martes, miércoles, jueves y viernes.
+- Los nombres de las aulas especiales deben coincidir con los valores del comando de importación.
+
+### 18.5 Lógica de detección de choques
+
+La vista principal obtiene la fecha local del servidor y determina el número del día de lunes a viernes. Después:
+
+1. Consulta los bloques correspondientes al día actual.
+2. Agrupa los bloques por aula y día.
+3. Ordena cada grupo por hora de inicio y hora de término.
+4. Compara los intervalos de tiempo.
+5. Registra un choque cuando dos clases coinciden en el mismo aula y presentan traslape horario.
+
+Esta validación no modifica la base de datos ni reasigna aulas. Su finalidad es informar a los usuarios sobre posibles conflictos.
+
+### 18.6 Archivo Excel de entrada
+
+El libro utilizado por la importación debe contener dos hojas:
+
+- **Grupos:** nombre del grupo, semestre, especialidad, turno y aula fija.
+- **Horarios:** semestre, grupo, especialidad, turno, aula, día, hora de inicio, hora de fin y materia.
+
+Se recomienda revisar que:
+
+- Las horas tengan formato de hora válido.
+- Los nombres de los días estén escritos correctamente.
+- Los nombres de grupos y aulas coincidan entre ambas hojas.
+- Las aulas especiales tengan una clasificación autorizada.
+- El archivo haya sido revisado antes de sustituir los datos existentes.
+
+### 18.7 Pruebas y ejecución
+
+Para comprobar el funcionamiento del proyecto, ejecutar:
+
+```powershell
+python manage.py test
+```
+
+Las pruebas actuales verifican que la vista principal muestre choques solamente en días laborables y que no genere resultados durante el fin de semana.
+
+Antes de entregar una actualización, se debe comprobar:
+
+- La carga de la página principal.
+- Los filtros por grupo, aula, materia y día.
+- La consulta de ocupación.
+- El acceso al detalle de grupo.
+- La descarga del archivo Excel.
+- El acceso administrativo con una cuenta autorizada.
+- La correcta identificación de choques en un día laborable.
+- La ausencia de errores en consola y terminal.
+
+### 18.8 Seguridad y mantenimiento
+
+- Cambiar el valor de `DJANGO_SECRET_KEY` en producción y mantenerlo fuera del código fuente.
+- Configurar `DJANGO_DEBUG=False` cuando la aplicación se publique.
+- Registrar únicamente los dominios autorizados en `DJANGO_ALLOWED_HOSTS`.
+- No compartir cuentas administradoras ni contraseñas.
+- Realizar respaldos periódicos de la base de datos y del Excel fuente.
+- Mantener actualizadas las versiones de Django y sus dependencias.
+- Revisar los datos oficiales antes de mostrar cifras como resultados definitivos.
+- En un entorno real, usar HTTPS y una base de datos administrada.
+
+### 18.9 Descripción de rutas
+
+| Ruta | Uso técnico |
+|---|---|
+| `/` | Ejecuta la vista `inicio` y los filtros principales. |
+| `/grupo/<id>/` | Ejecuta `detalle_grupo` y muestra el horario del grupo seleccionado. |
+| `/ocupacion/` | Ejecuta `ocupacion` y presenta las aulas según el día y el turno. |
+| `/exportar-excel/` | Ejecuta `exportar_excel` y genera un libro de Excel. |
+| `/admin/` | Muestra el sitio administrativo de Django. |
+
+### 18.10 Solución de problemas técnicos
+
+| Problema | Acción recomendada |
+|---|---|
+| La página no inicia | Confirmar que el entorno virtual está activo y que Django está instalado. |
+| No se muestran los datos | Revisar si la base contiene registros y ejecutar la importación autorizada. |
+| Error al importar el Excel | Verificar el nombre de las hojas, las columnas y el formato de las horas. |
+| Los grupos no se visualizan | Comprobar que existan en la hoja **Grupos** y que tengan bloques asociados. |
+| Un choque no aparece | Confirmar que ambos bloques tengan la misma aula y día, y que sus intervalos se traslapan. |
+| Error de permisos | Utilizar una cuenta administrativa autorizada y comprobar la configuración de Django. |
+
+## 19. Manual de usuario
+
+### 19.1 Propósito del manual
+
+Este manual explica cómo consultar horarios, revisar la ocupación de aulas y descargar información mediante la aplicación web. Está dirigido a alumnos, docentes, prefectura y personal administrativo autorizado.
+
+### 19.2 Requisitos para usar la aplicación
+
+Se necesita:
+
+- Un equipo con conexión a Internet o a la red local del plantel.
+- Un navegador actualizado, como Chrome, Edge o Firefox.
+- La dirección proporcionada por el encargado del sistema.
+- Permisos administrativos únicamente para entrar al panel `/admin/`.
+
+### 19.3 Página principal
+
+Al abrir la aplicación, se presenta un resumen con:
+
+- La cantidad de grupos registrados.
+- La cantidad de aulas y espacios registrados.
+- Los posibles cruces detectados para el día actual.
+- Una tabla con los bloques de horario.
+- Las opciones de búsqueda y filtrado.
+
+La información puede tardar en aparecer mientras se cargan los datos. Si el sitio no responde, el usuario deberá cerrar y volver a abrir el navegador o comunicar el problema al responsable técnico.
+
+### 19.4 Buscar un horario
+
+1. Escribir el nombre de un grupo, aula o materia en el campo de búsqueda.
+2. Seleccionar un grupo del menú desplegable, si se desea un resultado específico.
+3. Seleccionar un aula o un día.
+4. Revisar los resultados que aparecen en la tabla.
+5. Usar los botones de paginación para consultar más resultados.
+
+Para volver a ver todos los registros, borrar los filtros y volver a cargar la página.
+
+### 19.5 Consultar el horario de un grupo
+
+1. Localizar el grupo en la lista principal o en el filtro correspondiente.
+2. Seleccionar el nombre del grupo.
+3. Revisar los días, horarios, materias y aulas asignadas.
+4. Cambiar entre la vista de lista y la vista de tabla, cuando estén disponibles ambas opciones.
+
+Esta vista permite confirmar cuándo debe asistir un grupo y dónde tiene asignada la clase.
+
+### 19.6 Revisar posibles choques
+
+El panel **Posibles cruces** muestra los conflictos registrados para el día actual.
+
+Cada resultado indica:
+
+- El día de la semana.
+- La hora de inicio y término.
+- El aula compartida.
+- Los grupos implicados.
+- Las materias correspondientes.
+
+Si aparece un choque, se debe verificar la información con el horario oficial y la persona responsable antes de realizar cambios.
+
+La aplicación solo informa posibles conflictos. Actualmente no mueve automáticamente grupos ni cambia aulas.
+
+### 19.7 Consultar ocupación de aulas
+
+1. Seleccionar la opción **Ocupación** en la barra superior.
+2. Elegir el día que se desea revisar.
+3. Seleccionar el turno, si la vista lo permite.
+4. Consultar qué aulas están ocupadas o libres en las diferentes horas.
+5. Verificar los espacios especiales antes de utilizarlos, porque pueden requerir autorización.
+
+Los resultados pueden ayudar a localizar un aula alternativa, pero la dirección o prefectura debe aprobar el cambio.
+
+### 19.8 Descargar el horario
+
+1. Acceder a la página principal.
+2. Seleccionar la opción **Descargar Excel**.
+3. Esperar a que el navegador genere y descargue el archivo.
+4. Abrir el archivo con Excel o una aplicación compatible.
+5. Usar los filtros de la hoja para buscar grupos, aulas o materias.
+
+No se deben compartir archivos que contengan información institucional si no existe autorización.
+
+### 19.9 Panel administrativo
+
+El panel administrativo está destinado al personal autorizado. Desde él pueden:
+
+- Registrar o modificar aulas.
+- Registrar o modificar grupos.
+- Registrar, actualizar o eliminar bloques de horario.
+- Revisar los datos almacenados.
+
+Las modificaciones deben hacerse con prudencia. Antes de eliminar un registro, se debe confirmar que no existen horarios asociados o que se cuenta con una copia de respaldo.
+
+### 19.10 Buenas prácticas de uso
+
+- Consultar siempre el horario oficial antes de tomar una decisión.
+- No compartir contraseñas ni cuentas administrativas.
+- Reportar aulas inexistentes, nombres incorrectos o horarios contradictorios.
+- Solicitar autorización antes de cambiar un grupo de aula.
+- Actualizar los datos únicamente cuando exista información verificada.
+- Evitar modificar registros masivamente desde el panel administrativo sin respaldo.
+- Informar de manera clara los datos necesarios al reportar un problema: página, día, grupo, aula y hora.
+
+### 19.11 Preguntas frecuentes
+
+**¿La aplicación confirma que un aula está disponible?**
+
+No necesariamente. La aplicación presenta los datos registrados y detecta traslapes. La disponibilidad real debe confirmarse con el plantel.
+
+**¿Puede cambiar el aula de un grupo?**
+
+Los usuarios comunes no deben realizar cambios. Una reasignación requiere autorización y debe registrarse mediante el panel administrativo por una persona responsable.
+
+**¿Qué sucede si la aplicación no muestra choques?**
+
+Significa que no encontró traslapes con los datos cargados para el día actual. No garantiza que no existan errores en el archivo fuente o que todos los espacios estén registrados.
+
+**¿Por qué no aparecen choques el sábado o domingo?**
+
+La aplicación considera únicamente los días de lunes a viernes y no registra bloques para el fin de semana.
+
+**¿Qué hago si encuentro un dato incorrecto?**
+
+Anotar el grupo, aula, día y horario afectados y reportarlos al responsable administrativo. No borrar ni sustituir información sin verificarla.
+
+## 20. Evidencia de documentación
+
+Como evidencia del trabajo realizado con TIC y buenas prácticas de redacción, el equipo podrá anexar:
+
+- Capturas numeradas de la página principal, los filtros y los cruces detectados.
+- Captura del panel administrativo y de las entidades de aula, grupo y bloque.
+- Captura de la vista de ocupación por día.
+- Captura de la descarga del archivo Excel.
+- Copia del manual técnico y del manual de usuario.
+- Resultado de las pruebas ejecutadas con `python manage.py test`.
+- Registro de la fecha de actualización de los datos y responsable de la revisión.
+
+Las imágenes deberán incluir pie de figura, fecha y una breve explicación de la función mostrada. En textos académicos se recomienda usar lenguaje claro, tiempos verbales consistentes, nombres completos de las pantallas y explicación de las acciones realizadas sin repetir información innecesaria.
